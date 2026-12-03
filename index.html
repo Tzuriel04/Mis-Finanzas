@@ -472,8 +472,9 @@ function owedSection() {
     html += '<button class="stbox tap" data-act="tarjeta" data-arg="' + esc(c.card.name) + '"><div class="rowf"><span class="tt">' + esc(c.card.name) + '</span><span style="font-weight:500">' + money(c.total) + '</span></div>' +
       (c.older ? '<div class="rowf tiny" style="margin-top:6px"><span class="muted">Deuda anterior</span><span>' + money(c.older) + '</span></div>' : '') +
       c.list.map(function (st) {
+        var several = c.list.length + (c.older ? 1 : 0) > 1;
         return '<div style="margin-top:8px"><div class="rowf tiny"><span class="muted">' + (st.closed ? 'Extracto que cortó el ' : 'Ciclo abierto, corta el ') + dayLabel(st.end) + ' · paga hasta el ' + dayLabel(st.due) + '</span>' +
-          '<span>' + money(st.remaining) + '</span></div><div style="margin-top:4px">' + statusTag(st) + '</div></div>';
+          (several ? '<span>' + money(st.remaining) + '</span>' : '') + '</div><div style="margin-top:4px">' + statusTag(st) + '</div></div>';
       }).join('') + '</button>';
   });
   return html;
@@ -758,9 +759,9 @@ function moneySection(onInicio) {
       (dues.length ? dues.map(function (s) {
         return '<div class="rowf"><span class="muted">− ' + esc(s.card.name.replace(/^TC\s+/i, '')) + ' · ' + dayLabel(s.due) + (s.closed ? '' : ' (abierto)') + '</span><span class="neg">−' + money(s.remaining) + '</span></div>';
       }).join('') : '<div class="rowf"><span class="muted">Sin pagos de tarjeta pendientes</span><span>$0</span></div>') + '</div>' +
-      row('card', 'Deuda tarjetas hoy', deuda);
+      (onInicio ? '' : row('card', 'Deuda tarjetas hoy', deuda));
   } else {
-    html += row('bank', 'Disponible ' + when, disp) + row('card', 'Deuda tarjetas ' + when, deuda);
+    html += row('bank', 'Disponible ' + when, disp) + (onInicio && per.kind === 'current' ? '' : row('card', 'Deuda tarjetas ' + when, deuda));
     if (per.kind === 'current') {
       var dm = duesUntil(per.end), dt = dm.reduce(function (t, s) { return t + s.remaining; }, 0);
       if (dt) html += '<div class="tiny muted" style="padding:6px 0 0">Después de pagar lo que vence este mes: <span style="color:var(--text)">' + money(disp - dt) + '</span></div>';
