@@ -389,11 +389,10 @@ function statement(card, y, m) {
     var dm = card.pago > card.corte ? { y: y, m: m } : shift(y, m, 1);
     var due = dateOf(dm.y, dm.m, card.pago);
     var inCycle = function (x) { return x.day > prevEnd && x.day <= end; };
-    var amount = Math.max(0, sum(D.movs, function (x) { return x.cuenta === card.name && x.tipo === 'Compra TC' && inCycle(x); })
-      - sum(D.movs, function (x) { return x.cuenta === card.name && x.tipo === 'Reembolso TC' && inCycle(x); }));
-    var remaining = Math.min(amount, ((D.pending || {})[card.name] || []).reduce(function (t, q) { return t + (q.day && inCycle(q) ? q.monto : 0); }, 0));
+    var amount = sum(D.movs, function (x) { return x.cuenta === card.name && x.tipo === 'Compra TC' && inCycle(x); });
+    var remaining = Math.round(((D.pending || {})[card.name] || []).reduce(function (t, q) { return t + (q.day && inCycle(q) ? q.monto : 0); }, 0));
     var closed = D.today > end, status;
-    if (!amount) status = 'none';
+    if (!amount && remaining < 1) status = 'none';
     else if (remaining < 1) status = 'paid';
     else if (D.today > due) status = 'overdue';
     else if (remaining < amount) status = 'partial';
@@ -416,7 +415,7 @@ function duesUntil(until) {
 }
 function statusTag(st) {
   var tag = function (bg, color, text) { return '<span class="tag" style="background:' + bg + ';color:' + color + '">' + text + '</span>'; };
-  if (!st.closed && st.amount) return st.status === 'paid' ? tag('rgba(126,226,168,.15)', 'var(--green)', 'Pagado · corta el ' + dayLabel(st.end))
+  if (!st.closed && (st.amount || st.remaining)) return st.status === 'paid' ? tag('rgba(126,226,168,.15)', 'var(--green)', 'Pagado · corta el ' + dayLabel(st.end))
     : tag('var(--line2)', '#A1A1AA', 'Abierto · corta el ' + dayLabel(st.end) + ' · puede crecer');
   if (st.status === 'none') return tag('var(--line2)', '#A1A1AA', st.closed ? 'Sin compras' : 'Abierto · corta el ' + dayLabel(st.end));
   if (st.status === 'paid') return tag('rgba(126,226,168,.15)', 'var(--green)', 'Pagado');
@@ -430,8 +429,54 @@ function statementBox(card, y, m) {
   var st = statement(card, y, m);
   if (!st) return '<div class="stbox"><div class="rowf"><span class="tt">' + esc(card.name) + '</span></div>' +
     '<button class="tiny tap" style="color:var(--link);margin-top:4px" data-act="editAcc" data-arg="' + esc(card.name) + '">Configura el corte y el pago</button></div>';
-  return '<button class="stbox tap" data-act="tarjeta" data-arg="' + esc(card.name) + '"><div class="rowf"><span class="tt">' + esc(card.name) + '</span><span style="font-weight:500">' + money(st.amount) + '</span></div>' +
-    '<div class="tiny muted" style="margin:3px 0 6px">Ciclo ' + dayLabel(st.start) + ' – ' + dayLabel(st.end) + ' · paga hasta el ' + dayLabel(st.due) + '</div>' + statusTag(st) + '</button>';
+  var paid = Math.max(0, st.amount - st.remaining);
+  return '<button class="stbox tap" data-act="tarjeta" data-arg="' + esc(card.name) + '"><div class="rowf"><span class="tt">' + esc(card.name) + '</span>' +
+    '<span style="text-align:right"><span style="font-weight:500">' + money(st.remaining) + '</span><div class="tiny muted">por pagar</div></span></div>' +
+    '<div class="tiny muted" style="margin:3px 0 6px">Ciclo ' + dayLabel(st.start) + ' – ' + dayLabel(st.end) + ' · paga hasta el ' + dayLabel(st.due) +
+    (st.amount ? '<br>Compras del ciclo ' + money(st.amount) + (paid >= 1 ? ' · ya pagado o reembolsado ' + money(paid) : '') : '') + '</div>' + statusTag(st) + '</button>';
+}
+
+// Everything still unpaid on each card right now, grouped by the statement it belongs to.
+function cycleOfDay(card, day) {
+  var y = +day.slice(0, 4), m = +day.slice(5, 7);
+  return day <= dateOf(y, m, card.corte) ? { y: y, m: m } : shift(y, m, 1);
+}
+function owedNow() {
+  return accts('Crédito').map(function (card) {
+    var items = (D.pending || {})[card.name] || [], groups = {}, older = 0, list = [];
+    items.forEach(function (q) {
+      if (!q.day || !card.corte || !card.pago) { older += q.monto; return; }
+      var c = cycleOfDay(card, q.day), k = key(c.y, c.m);
+      groups[k] = groups[k] || c;
+    });
+    Object.keys(groups).sort().forEach(function (k) {
+      var st = statement(card, groups[k].y, groups[k].m);
+      if (st.remaining >= 1) list.push(st);
+    });
+    var total = Math.round(older + list.reduce(function (t, s) { return t + s.remaining; }, 0));
+    return { card: card, total: total, older: Math.round(older), list: list };
+  });
+}
+function owedSection() {
+  var cards = owedNow(), total = cards.reduce(function (t, c) { return t + c.total; }, 0);
+  var html = '<div class="cap" style="margin-top:14px">Lo que debes en tarjetas · hoy</div>' +
+    '<div class="mid" data-count="' + total + '">' + money(total) + '</div>' +
+    '<div class="tiny muted" style="margin-bottom:4px">Compras aún sin pagar, después de pagos y reembolsos</div>';
+  cards.forEach(function (c) {
+    if (c.total < 1) {
+      html += '<button class="stbox tap" data-act="tarjeta" data-arg="' + esc(c.card.name) + '"><div class="rowf"><span class="tt">' + esc(c.card.name) + '</span><span class="pos" style="font-weight:500">$0</span></div>' +
+        '<div class="tiny muted" style="margin-top:3px">Al día: no debes nada en esta tarjeta.</div></button>';
+      return;
+    }
+    if (!c.card.corte || !c.card.pago) { html += statementBox(c.card, S.y, S.m); return; }
+    html += '<button class="stbox tap" data-act="tarjeta" data-arg="' + esc(c.card.name) + '"><div class="rowf"><span class="tt">' + esc(c.card.name) + '</span><span style="font-weight:500">' + money(c.total) + '</span></div>' +
+      (c.older ? '<div class="rowf tiny" style="margin-top:6px"><span class="muted">Deuda anterior</span><span>' + money(c.older) + '</span></div>' : '') +
+      c.list.map(function (st) {
+        return '<div style="margin-top:8px"><div class="rowf tiny"><span class="muted">' + (st.closed ? 'Extracto que cortó el ' : 'Ciclo abierto, corta el ') + dayLabel(st.end) + ' · paga hasta el ' + dayLabel(st.due) + '</span>' +
+          '<span>' + money(st.remaining) + '</span></div><div style="margin-top:4px">' + statusTag(st) + '</div></div>';
+      }).join('') + '</button>';
+  });
+  return html;
 }
 function balanceNow(a) { return a.type === 'Crédito' ? cardDebt(a) : debitBalance(a, D.today); }
 function usage(debt, cupo) {
@@ -721,8 +766,7 @@ function moneySection(onInicio) {
       if (dt) html += '<div class="tiny muted" style="padding:6px 0 0">Después de pagar lo que vence este mes: <span style="color:var(--text)">' + money(disp - dt) + '</span></div>';
     }
   }
-  if (cards.length && onInicio) html += '<div class="cap" style="margin-top:14px">Tarjetas · extracto de ' + monthName().toLowerCase() + '</div>' +
-    cards.map(function (c) { return statementBox(c, S.y, S.m); }).join('');
+  if (cards.length && onInicio) html += owedSection();
   return '<div class="sec">' + html + '</div>';
 }
 
