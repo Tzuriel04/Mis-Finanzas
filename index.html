@@ -460,7 +460,6 @@ function owedNow() {
 function owedSection() {
   var cards = owedNow(), total = cards.reduce(function (t, c) { return t + c.total; }, 0);
   var html = '<div class="cap" style="margin-top:14px">Lo que debes en tarjetas · hoy</div>' +
-    '<div class="mid" data-count="' + total + '">' + money(total) + '</div>' +
     '<div class="tiny muted" style="margin-bottom:4px">Compras aún sin pagar, después de pagos y reembolsos</div>';
   cards.forEach(function (c) {
     if (c.total < 1) {
@@ -739,9 +738,19 @@ function moneySection(onInicio) {
   var deuda = cards.reduce(function (t, a) { return t + cardDebt(a, at); }, 0);
   var when = per.kind === 'past' ? 'al ' + dayLabel(per.asOf) : 'hoy';
   var html = '';
+  // Inicio, current month: available money with a bar (free after paying the cards vs. committed to them), above the card limits
+  if (onInicio && per.kind === 'current') {
+    var owed = owedNow().reduce(function (t, c) { return t + c.total; }, 0), free = disp - owed;
+    var pct = disp > 0 ? Math.min(100, Math.max(owed > 0 ? 1.5 : 0, owed / disp * 100)) : (owed > 0 ? 100 : 0);
+    html += '<div class="cap">Disponible hoy</div><button class="tap" style="display:block;width:100%" data-act="go" data-arg="cuentas">' +
+      '<div class="mid" data-count="' + disp + '">' + money(disp) + '</div>' +
+      '<div class="stack" style="margin:10px 0 8px"><div style="width:' + (100 - pct).toFixed(2) + '%;background:var(--green)"></div><div style="width:' + pct.toFixed(2) + '%;background:var(--red)"></div></div>' +
+      '<div class="rowf small" style="padding:3px 0"><span class="muted"><span class="dot" style="background:var(--green)"></span>Libre después de pagar</span><span>' + (free < 0 ? '-' : '') + money(free) + '</span></div>' +
+      '<div class="rowf small" style="padding:3px 0"><span class="muted"><span class="dot" style="background:var(--red)"></span>Comprometido en tarjetas</span><span>' + money(owed) + '</span></div></button>';
+  }
   if (onInicio) {
     var withCupo = cards.filter(function (a) { return a.cupo > 0; });
-    if (withCupo.length) html += '<div class="cap">Cupo usado ' + when + '</div><div class="rings" style="margin-bottom:12px">' + withCupo.map(function (a) {
+    if (withCupo.length) html += '<div class="cap"' + (per.kind === 'current' ? ' style="margin-top:18px"' : '') + '>Cupo usado ' + when + '</div><div class="rings" style="margin-bottom:12px">' + withCupo.map(function (a) {
       var u = usage(cardDebt(a, at), a.cupo);
       return '<button class="ring tap" data-act="go" data-arg="cuentas">' + ringSvg(u.pct, u.color, 84) + '<div>' + esc(a.name.replace(/^TC\s+/i, '')) + '</div></button>';
     }).join('') + '</div>';
@@ -761,8 +770,8 @@ function moneySection(onInicio) {
       }).join('') : '<div class="rowf"><span class="muted">Sin pagos de tarjeta pendientes</span><span>$0</span></div>') + '</div>' +
       (onInicio ? '' : row('card', 'Deuda tarjetas hoy', deuda));
   } else {
-    html += row('bank', 'Disponible ' + when, disp) + (onInicio && per.kind === 'current' ? '' : row('card', 'Deuda tarjetas ' + when, deuda));
-    if (per.kind === 'current') {
+    if (!(onInicio && per.kind === 'current')) html += row('bank', 'Disponible ' + when, disp) + row('card', 'Deuda tarjetas ' + when, deuda);
+    if (per.kind === 'current' && !onInicio) {
       var dm = duesUntil(per.end), dt = dm.reduce(function (t, s) { return t + s.remaining; }, 0);
       if (dt) html += '<div class="tiny muted" style="padding:6px 0 0">Después de pagar lo que vence este mes: <span style="color:var(--text)">' + money(disp - dt) + '</span></div>';
     }
