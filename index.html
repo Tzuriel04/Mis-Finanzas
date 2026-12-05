@@ -1656,8 +1656,12 @@ function derive() {
       destino: d.cuentaDestino || '', cat: d.categoria || '', desc: d.descripcion || '', monto: Number(d.monto) || 0 };
   });
   MEMO = {};
-  D = Object.assign({}, SERVER, { movs: SERVER.movs.concat(pend) });
+  // "Today" comes from the phone's own date, so balances never depend on the sheet's time zone
+  var now = new Date(), localToday = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+  D = Object.assign({}, SERVER, { movs: SERVER.movs.concat(pend), today: localToday > (SERVER.today || '') ? localToday : SERVER.today });
   var led = computeLedger(D.accounts, D.movs);
+  // Leftovers under $1 (amounts with cents, e.g. 10.941,69) count as paid
+  Object.keys(led.pending).forEach(function (k) { led.pending[k] = led.pending[k].filter(function (q) { return q.monto >= 1; }); });
   D.paid = led.paid; D.pending = led.pending;
 }
 // Same rules as the script: card payments cover the oldest pending purchases first.
